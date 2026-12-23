@@ -67,6 +67,7 @@ class DatabaseManager:
                 username TEXT NOT NULL,
                 sender_email TEXT,
                 recipient_name TEXT,
+                recipient_company TEXT,
                 recipient_email TEXT NOT NULL,
                 subject TEXT,
                 status TEXT NOT NULL,
@@ -74,6 +75,11 @@ class DatabaseManager:
                 timestamp TEXT NOT NULL
             )
         ''')
+        # Migrate existing databases missing recipient_company
+        cursor.execute('PRAGMA table_info(sent_emails)')
+        existing_cols = {row[1] for row in cursor.fetchall()}
+        if 'recipient_company' not in existing_cols:
+            cursor.execute('ALTER TABLE sent_emails ADD COLUMN recipient_company TEXT')
         conn.commit()
         conn.close()
 
@@ -141,7 +147,7 @@ class DatabaseManager:
                 print(f"[DB] Auth error: {e}")
         return False, None
 
-    def record_sent_email(self, username, sender_email, recipient_name, recipient_email, subject, status, error_message=''):
+    def record_sent_email(self, username, sender_email, recipient_name, recipient_email, subject, status, error_message='', recipient_company=''):
         timestamp = datetime.now().isoformat()
         if self.use_mongo:
             try:
@@ -150,6 +156,7 @@ class DatabaseManager:
                     'username': username,
                     'sender_email': sender_email,
                     'recipient_name': recipient_name,
+                    'recipient_company': recipient_company,
                     'recipient_email': recipient_email,
                     'subject': subject,
                     'status': status,
@@ -163,9 +170,9 @@ class DatabaseManager:
                 conn = sqlite3.connect(self.sqlite_path)
                 cursor = conn.cursor()
                 cursor.execute('''
-                    INSERT INTO sent_emails (username, sender_email, recipient_name, recipient_email, subject, status, error_message, timestamp)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ''', (username, sender_email, recipient_name, recipient_email, subject, status, error_message, timestamp))
+                    INSERT INTO sent_emails (username, sender_email, recipient_name, recipient_company, recipient_email, subject, status, error_message, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (username, sender_email, recipient_name, recipient_company, recipient_email, subject, status, error_message, timestamp))
                 conn.commit()
                 conn.close()
             except Exception as e:
@@ -186,9 +193,9 @@ class DatabaseManager:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
                 if username:
-                    cursor.execute('SELECT username, sender_email, recipient_name, recipient_email, subject, status, error_message, timestamp FROM sent_emails WHERE LOWER(username) = LOWER(?) ORDER BY timestamp DESC LIMIT ?', (username, limit))
+                    cursor.execute('SELECT username, sender_email, recipient_name, recipient_company, recipient_email, subject, status, error_message, timestamp FROM sent_emails WHERE LOWER(username) = LOWER(?) ORDER BY timestamp DESC LIMIT ?', (username, limit))
                 else:
-                    cursor.execute('SELECT username, sender_email, recipient_name, recipient_email, subject, status, error_message, timestamp FROM sent_emails ORDER BY timestamp DESC LIMIT ?', (limit,))
+                    cursor.execute('SELECT username, sender_email, recipient_name, recipient_company, recipient_email, subject, status, error_message, timestamp FROM sent_emails ORDER BY timestamp DESC LIMIT ?', (limit,))
                 rows = cursor.fetchall()
                 conn.close()
                 for row in rows:

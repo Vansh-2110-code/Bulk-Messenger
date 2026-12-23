@@ -11,10 +11,12 @@ from werkzeug.utils import secure_filename
 
 
 # --- COLUMN NORMALIZATION HELPER ---
-# Maps any Excel column to a canonical Name / Phone / Email field.
-_NAME_KEYWORDS   = ['name', 'company', 'organisation', 'organization', 'firm', 'client', 'customer', 'contact']
-_PHONE_KEYWORDS  = ['phone', 'mobile', 'cell', 'tel', 'number', 'whatsapp', 'contact no', 'mob']
-_EMAIL_KEYWORDS  = ['email', 'e-mail', 'mail', 'gmail', 'email id', 'mail id', 'emailid', 'mailid']
+# Maps any Excel column to a canonical Name / Company / Phone / Email field.
+CANONICAL_CONTACT_COLUMNS = ['Name', 'Company', 'Phone', 'Email']
+_NAME_KEYWORDS    = ['name', 'client', 'customer', 'contact', 'person']
+_COMPANY_KEYWORDS = ['company', 'organisation', 'organization', 'firm', 'business', 'enterprise', 'agency', 'corp']
+_PHONE_KEYWORDS   = ['phone', 'mobile', 'cell', 'tel', 'number', 'whatsapp', 'contact no', 'mob']
+_EMAIL_KEYWORDS   = ['email', 'e-mail', 'mail', 'gmail', 'email id', 'mail id', 'emailid', 'mailid']
 
 def _best_match(col_lower, keywords):
     """Return True if col_lower starts-with or contains any keyword."""
@@ -26,30 +28,34 @@ def _best_match(col_lower, keywords):
 def normalize_contacts_df(df):
     """
     Given a DataFrame with arbitrary column names, produce a new DataFrame
-    with exactly three columns: Name, Phone, Email.
+    with exactly four columns: Name, Company, Phone, Email.
     Columns are auto-detected by keyword matching; unrecognised columns are dropped.
     """
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
 
-    name_col  = None
-    phone_col = None
-    email_col = None
+    name_col    = None
+    company_col = None
+    phone_col   = None
+    email_col   = None
 
     for col in df.columns:
         cl = col.lower()
         if email_col is None and _best_match(cl, _EMAIL_KEYWORDS):
             email_col = col
-        elif name_col is None and _best_match(cl, _NAME_KEYWORDS):
-            name_col = col
         elif phone_col is None and _best_match(cl, _PHONE_KEYWORDS):
             phone_col = col
+        elif company_col is None and _best_match(cl, _COMPANY_KEYWORDS):
+            company_col = col
+        elif name_col is None and _best_match(cl, _NAME_KEYWORDS):
+            name_col = col
 
-    # Build output with only the 3 standard columns
+    # Build output with only the 4 standard columns
     result = pd.DataFrame()
-    result['Name']  = df[name_col].fillna('')  if name_col  else ''
-    result['Phone'] = df[phone_col].fillna('') if phone_col else ''
-    result['Email'] = df[email_col].fillna('') if email_col else ''
+    result['Name']    = df[name_col].fillna('')    if name_col    else ''
+    result['Company'] = df[company_col].fillna('') if company_col else ''
+    result['Phone']   = df[phone_col].fillna('')   if phone_col   else ''
+    result['Email']   = df[email_col].fillna('')   if email_col   else ''
 
     # Stringify everything so JSON serialisation is safe
     for col in result.columns:
@@ -91,6 +97,7 @@ state = {
         'current': 0,
         'total': 0,
         'name': '',
+        'company': '',
         'email': '',
         'phone': '',
         'status': 'idle',  # 'idle', 'sending', 'completed', 'cancelled'
@@ -322,6 +329,7 @@ def export_history():
             'username': 'Username',
             'sender_email': 'Sender Email',
             'recipient_name': 'Recipient Name',
+            'recipient_company': 'Recipient Company',
             'recipient_email': 'Recipient Email',
             'subject': 'Subject',
             'status': 'Status',
@@ -330,7 +338,7 @@ def export_history():
         }
         df = df.rename(columns=column_mapping)
         
-        cols_order = ['Timestamp', 'Username', 'Sender Email', 'Recipient Name', 'Recipient Email', 'Subject', 'Status', 'Error Message']
+        cols_order = ['Timestamp', 'Username', 'Sender Email', 'Recipient Name', 'Recipient Company', 'Recipient Email', 'Subject', 'Status', 'Error Message']
         existing_cols = [c for c in cols_order if c in df.columns]
         df = df[existing_cols]
         
@@ -788,11 +796,14 @@ def verify_recipient_emails():
         for index, row in df.iterrows():
             email_val = str(row[email_col]).strip() if not pd.isna(row[email_col]) else ''
             name_val = str(row.get('Name', row.get('name', f'Row {index + 1}'))).strip()
+            raw_company = row.get('Company', row.get('company', ''))
+            company_val = '' if pd.isna(raw_company) else str(raw_company).strip()
             
             if not email_val:
                 results.append({
                     'index': index,
                     'name': name_val,
+                    'company': company_val,
                     'email': '',
                     'valid': False,
                     'reason': 'Email is empty'
@@ -802,6 +813,7 @@ def verify_recipient_emails():
                 results.append({
                     'index': index,
                     'name': name_val,
+                    'company': company_val,
                     'email': email_val,
                     'valid': res['valid'],
                     'reason': res['reason']
@@ -845,12 +857,12 @@ def upload_contacts():
         try:
             # Read raw Excel into DataFrame
             df_raw = pd.read_excel(file)
-            # Normalize to Name / Phone / Email only
+            # Normalize to Name / Company / Phone / Email
             df_norm = normalize_contacts_df(df_raw)
             # Save as canonical contacts.xlsx
             save_path = os.path.join(app.config['UPLOAD_FOLDER'], 'contacts.xlsx')
             df_norm.to_excel(save_path, index=False)
-            print(f"✅ Excel uploaded and normalized → {len(df_norm)} rows | columns: Name, Phone, Email")
+            print(f"✅ Excel uploaded and normalized → {len(df_norm)} rows | columns: Name, Company, Phone, Email")
             return jsonify({'success': 'Excel contact list uploaded and normalized successfully', 'rows': len(df_norm)})
         except Exception as e:
             print(f"❌ Error processing uploaded Excel: {e}")
@@ -894,18 +906,18 @@ def upload_attachment():
 
 @app.route('/api/contacts', methods=['GET'])
 def get_contacts():
-    """Return contacts from the active Excel file as JSON (always Name / Phone / Email)."""
+    """Return contacts from the active Excel file as JSON (Name / Company / Phone / Email)."""
     excel_path = os.path.join(app.config['UPLOAD_FOLDER'], 'contacts.xlsx')
     if not os.path.exists(excel_path):
         return jsonify({'contacts': [], 'columns': [], 'total': 0, 'error': 'contacts.xlsx not found'})
     try:
         df = pd.read_excel(excel_path)
-        # Normalize to the 3 standard columns so the UI always shows Name / Phone / Email
+        # Normalize to the 4 standard columns so the UI always shows Name / Company / Phone / Email
         df = normalize_contacts_df(df)
         contacts = df.to_dict(orient='records')
         return jsonify({
             'contacts': contacts,
-            'columns': list(df.columns),   # Always ['Name', 'Phone', 'Email']
+            'columns': list(df.columns),   # Always ['Name', 'Company', 'Phone', 'Email']
             'total': len(contacts)
         })
     except Exception as e:
@@ -914,7 +926,7 @@ def get_contacts():
 
 @app.route('/api/contacts', methods=['POST'])
 def add_contact():
-    """Add a new contact to contacts.xlsx (always uses Name / Phone / Email columns)."""
+    """Add a new contact to contacts.xlsx (uses Name / Company / Phone / Email columns)."""
     excel_path = os.path.join(app.config['UPLOAD_FOLDER'], 'contacts.xlsx')
     data = request.json or {}
     try:
@@ -922,18 +934,19 @@ def add_contact():
             df = pd.read_excel(excel_path)
             df = normalize_contacts_df(df)
         else:
-            df = pd.DataFrame(columns=['Name', 'Phone', 'Email'])
+            df = pd.DataFrame(columns=CANONICAL_CONTACT_COLUMNS)
 
         # Accept incoming keys case-insensitively mapped to standard column names
         new_row = {
-            'Name':  data.get('Name',  data.get('name',  '')),
-            'Phone': data.get('Phone', data.get('phone', '')),
-            'Email': data.get('Email', data.get('email', '')),
+            'Name':    data.get('Name',    data.get('name',    '')),
+            'Company': data.get('Company', data.get('company', '')),
+            'Phone':   data.get('Phone',   data.get('phone',   '')),
+            'Email':   data.get('Email',   data.get('email',   '')),
         }
 
         df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
         df.to_excel(excel_path, index=False)
-        print(f"✅ Added contact: {new_row.get('Name', 'Unknown')} to contacts.xlsx")
+        print(f"✅ Added contact: {new_row.get('Name', 'Unknown')} ({new_row.get('Company', '')}) to contacts.xlsx")
         return jsonify({'success': True, 'total': len(df)})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -952,7 +965,7 @@ def update_contact(row_index):
         if row_index < 0 or row_index >= len(df):
             return jsonify({'error': 'Row index out of range'}), 400
 
-        for col in ['Name', 'Phone', 'Email']:
+        for col in CANONICAL_CONTACT_COLUMNS:
             if col in data:
                 df.at[row_index, col] = data[col]
             elif col.lower() in data:

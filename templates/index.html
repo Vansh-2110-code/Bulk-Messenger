@@ -171,6 +171,10 @@
                                     <span class="value" id="current-name">-</span>
                                 </div>
                                 <div class="contact-detail-row">
+                                    <span class="label">Company:</span>
+                                    <span class="value" id="current-company">-</span>
+                                </div>
+                                <div class="contact-detail-row">
                                     <span class="label">Phone:</span>
                                     <span class="value" id="current-phone">-</span>
                                 </div>
@@ -223,7 +227,7 @@
                 <div class="contacts-toolbar">
                     <div class="contacts-search-wrap">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" id="contacts-search" class="form-control contacts-search-input" placeholder="Search by name, phone or email...">
+                        <input type="text" id="contacts-search" class="form-control contacts-search-input" placeholder="Search by name, company, phone or email...">
                     </div>
                     <div class="contacts-filter-wrap" style="flex: 0 0 180px;">
                         <select id="contacts-email-filter" class="form-control" style="cursor: pointer; height: 42px; padding: 10px 14px; font-weight: 500;">
@@ -384,7 +388,7 @@
                         <h2>Configure Message Templates</h2>
                     </div>
                     <div class="card-body">
-                        <p class="description">You can dynamically customize the text templates sent to participants. Use the variable <code>{Name}</code> to personalize greetings dynamically for each recipient.</p>
+                        <p class="description">You can dynamically customize the text templates sent to participants. Use tags like <code>{Name}</code> and <code>{Company}</code> to personalize greetings dynamically for each recipient.</p>
                         
                         <div class="templates-composer-grid">
                             <div class="composer-box">
@@ -393,6 +397,7 @@
                                 <div class="variable-chips-container" data-target="txt-wa-template">
                                     <span class="var-chip-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Insert Tag:</span>
                                     <button type="button" class="chip-tag" data-tag="{Name}">{Name}</button>
+                                    <button type="button" class="chip-tag" data-tag="{Company}">{Company}</button>
                                     <button type="button" class="chip-tag" data-tag="{Email}">{Email}</button>
                                     <button type="button" class="chip-tag" data-tag="{Phone}">{Phone}</button>
                                 </div>
@@ -413,6 +418,7 @@
                                 <div class="variable-chips-container" data-target="txt-email-template">
                                     <span class="var-chip-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Insert Tag:</span>
                                     <button type="button" class="chip-tag" data-tag="{Name}">{Name}</button>
+                                    <button type="button" class="chip-tag" data-tag="{Company}">{Company}</button>
                                     <button type="button" class="chip-tag" data-tag="{Email}">{Email}</button>
                                     <button type="button" class="chip-tag" data-tag="{Phone}">{Phone}</button>
                                 </div>
@@ -606,13 +612,14 @@
                                     <th style="padding: 12px;">Account User</th>
                                     <th style="padding: 12px;">Sender Email</th>
                                     <th style="padding: 12px;">Recipient Name</th>
+                                    <th style="padding: 12px;">Company</th>
                                     <th style="padding: 12px;">Recipient Email</th>
                                     <th style="padding: 12px;">Subject</th>
                                     <th style="padding: 12px;">Status</th>
                                 </tr>
                             </thead>
                             <tbody id="history-table-body">
-                                <tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8;">Loading records...</td></tr>
+                                <tr><td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8;">Loading records...</td></tr>
                             </tbody>
                         </table>
                     </div>

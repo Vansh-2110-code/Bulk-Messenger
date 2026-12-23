@@ -423,6 +423,7 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
     # --- FIX: Initialize loop variables so the final progress_callback
     #     never raises UnboundLocalError if the loop exits before iteration 0 ---
     display_name = ''
+    company = ''
     email = ''
     phone = ''
     index = 0
@@ -434,13 +435,16 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
             print("\n🛑 Sending process cancelled by user.")
             break
             
-        name = row['Name']
+        name = row.get('Name', '')
         if pd.isna(name) or not name or str(name).strip() == '':
             name = "Unknown Contact"
             display_name = "[No Name in Excel]"
         else:
             name = str(name).strip()
             display_name = name
+
+        company = row.get('Company', '')
+        company = '' if pd.isna(company) else str(company).strip()
             
         phone = row.get('Phone', '')
         phone = '' if pd.isna(phone) else str(phone).strip()
@@ -454,6 +458,7 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
                 'current': index + 1,
                 'total': total_contacts,
                 'name': display_name,
+                'company': company,
                 'email': email,
                 'phone': phone,
                 'status': 'sending',
@@ -461,7 +466,8 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
                 'email_success': email_success
             })
             
-        print(f"\n--- Contact {index + 1}/{total_contacts}: {display_name} ---")
+        company_suffix = f" | {company}" if company else ""
+        print(f"\n--- Contact {index + 1}/{total_contacts}: {display_name}{company_suffix} ---")
         
         # Hot reload actions
         try:
@@ -473,7 +479,7 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
             if not phone:
                 print("⚠️  [WhatsApp] No phone number found, skipping...")
             else:
-                if actions.send_whatsapp_message(whatsapp_driver, str(phone), name, ml_optimizer, cancel_check=cancel_check):
+                if actions.send_whatsapp_message(whatsapp_driver, str(phone), name, ml_optimizer, cancel_check=cancel_check, company=company, email=email):
                     whatsapp_success += 1
                     
         if use_email:
@@ -486,7 +492,7 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
                     print(f"⚠️  [Email] Skipping invalid email {email} (Reason: {ver['reason']})")
                 else:
                     send_start = time.time()
-                    if actions.send_email_via_smtp(email, name, ml_optimizer, analytics, cancel_check=cancel_check, username=username, gmail_driver=gmail_driver):
+                    if actions.send_email_via_smtp(email, name, ml_optimizer, analytics, cancel_check=cancel_check, username=username, gmail_driver=gmail_driver, company=company, phone=phone):
                         email_success += 1
                         send_duration = time.time() - send_start
                         if ml_optimizer:
@@ -517,6 +523,7 @@ def run_sending_process(choice, whatsapp_driver, gmail_driver, progress_callback
             'current': total_contacts if not cancelled else index,
             'total': total_contacts,
             'name': display_name or '-',
+            'company': company or '-',
             'email': email or '-',
             'phone': phone or '-',
             'status': 'cancelled' if cancelled else 'completed',

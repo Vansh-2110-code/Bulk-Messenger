@@ -1,6 +1,7 @@
 import pandas as pd
 import time
 import os
+import re
 import sys
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -44,16 +45,27 @@ CC_RECIPIENTS = []
 WHATSAPP_WAIT_TIME = 30
 MESSAGE_SEND_BUTTON_WAIT = 10
 
-def get_message_body(name):
+def _render_template(template, name="", company="", phone="", email=""):
+    res = str(template)
+    replacements = {
+        'Name': str(name),
+        'Company': str(company),
+        'Phone': str(phone),
+        'Email': str(email),
+    }
+    for key, val in replacements.items():
+        res = re.sub(rf'\{{{key}\}}', lambda _m, v=val: v, res, flags=re.IGNORECASE)
+    return clean_text_for_selenium(res)
+
+
+def get_message_body(name, company='', phone='', email=''):
     try:
         if os.path.exists('config.json'):
             with open('config.json', 'r') as f:
                 cfg = json.load(f)
             custom_template = cfg.get('whatsapp_template', '')
             if custom_template:
-                res = str(custom_template)
-                res = res.replace('{Name}', str(name)).replace('{name}', str(name)).replace('{NAME}', str(name))
-                return clean_text_for_selenium(res)
+                return _render_template(custom_template, name=name, company=company, phone=phone, email=email)
     except Exception as e:
         print(f"Error loading custom WhatsApp template: {e}")
 
@@ -116,16 +128,14 @@ def clean_text_for_selenium(text):
     return ''.join(char for char in text if ord(char) <= 0xFFFF)
 
 
-def get_email_body_text(name):
+def get_email_body_text(name, company='', phone='', email=''):
     try:
         if os.path.exists('config.json'):
             with open('config.json', 'r') as f:
                 cfg = json.load(f)
             custom_template = cfg.get('email_template', '')
             if custom_template:
-                res = str(custom_template)
-                res = res.replace('{Name}', str(name)).replace('{name}', str(name)).replace('{NAME}', str(name))
-                return clean_text_for_selenium(res)
+                return _render_template(custom_template, name=name, company=company, phone=phone, email=email)
     except Exception as e:
         print(f"Error loading custom Email template: {e}")
 
@@ -178,15 +188,14 @@ Joy University"""
     return clean_text_for_selenium(message)
 
 
-def get_email_subject(name=""):
+def get_email_subject(name="", company="", phone="", email=""):
     try:
         if os.path.exists('config.json'):
             with open('config.json', 'r') as f:
                 cfg = json.load(f)
             custom_subject = cfg.get('email_subject', '')
             if custom_subject:
-                res = str(custom_subject).replace('{Name}', str(name)).replace('{name}', str(name))
-                return clean_text_for_selenium(res)
+                return _render_template(custom_subject, name=name, company=company, phone=phone, email=email)
     except Exception as e:
         print(f"Error loading custom Email subject: {e}")
     return "EVOLVAI 2K26 – Event Details, Bus Boarding Points & Schedule"
@@ -268,7 +277,7 @@ def close_all_compose_windows(driver):
 class CancelledException(Exception):
     pass
 
-def send_whatsapp_message(driver, phone, name, ml_optimizer=None, cancel_check=None):
+def send_whatsapp_message(driver, phone, name, ml_optimizer=None, cancel_check=None, company='', email=''):
     def a_sleep(secs):
         if cancel_check and cancel_check():
             raise CancelledException("Cancellation requested.")
@@ -282,7 +291,7 @@ def send_whatsapp_message(driver, phone, name, ml_optimizer=None, cancel_check=N
             slept += 0.2
 
     try:
-        message = get_message_body(name)
+        message = get_message_body(name, company=company, phone=phone, email=email)
         
         phone_str = str(phone).strip()
         
@@ -302,7 +311,8 @@ def send_whatsapp_message(driver, phone, name, ml_optimizer=None, cancel_check=N
             formatted_phone = digits_only
         
         url = f"https://web.whatsapp.com/send?phone={formatted_phone}&text={urllib.parse.quote(message, safe=':/')}"
-        print(f"[WhatsApp] Opening chat with {name}")
+        company_label = f" ({company})" if company else ""
+        print(f"[WhatsApp] Opening chat with {name}{company_label}")
         print(f"   📱 Phone: +{formatted_phone}")
         driver.get(url)
         
@@ -562,7 +572,7 @@ def close_smtp_session():
         sys._bulk_smtp_session = {'server': None, 'sender': None, 'port': None}
 
 
-def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cancel_check=None, username=None, gmail_driver=None):
+def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cancel_check=None, username=None, gmail_driver=None, company='', phone=''):
     def a_sleep(secs):
         if cancel_check and cancel_check():
             raise CancelledException("Cancellation requested.")
@@ -592,13 +602,13 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
     sender_email = sender_email or os.environ.get('GMAIL_SENDER', '').strip()
     app_password = app_password or os.environ.get('GMAIL_APP_PASSWORD', '').strip()
 
-    subject_text = get_email_subject(name)
+    subject_text = get_email_subject(name, company=company, phone=phone, email=to_email)
 
     # If SMTP credentials are missing, check if browser fallback is possible
     if not sender_email or not app_password:
         if gmail_driver is not None and is_browser_alive(gmail_driver):
             print(f"   ℹ️  [Email] SMTP credentials not set, falling back to active browser session...")
-            return send_email_via_browser(gmail_driver, to_email, name, ml_optimizer, analytics, cancel_check=cancel_check, username=username)
+            return send_email_via_browser(gmail_driver, to_email, name, ml_optimizer, analytics, cancel_check=cancel_check, username=username, company=company, phone=phone)
 
         err_msg = "Gmail Sender ID or App Password is not configured! Please configure them in Settings."
         print(f"❌ [Email] {err_msg}")
@@ -611,7 +621,8 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
             recipient_email=to_email,
             subject=subject_text,
             status='failed',
-            error_message=err_msg
+            error_message=err_msg,
+            recipient_company=company
         )
 
         if analytics:
@@ -629,13 +640,14 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
         if cancel_check and cancel_check():
             raise CancelledException("Cancellation requested.")
 
-        print(f"[Email] Preparing email via Gmail SMTP for {name} ({to_email})...")
+        company_label = f" ({company})" if company else ""
+        print(f"[Email] Preparing email via Gmail SMTP for {name}{company_label} ({to_email})...")
 
         if ml_optimizer:
             engagement = ml_optimizer.get_engagement_prediction(to_email, name)
             print(f"   🎯 Engagement prediction: {engagement['probability']*100:.0f}% ({engagement['confidence']})")
 
-        body_text = get_email_body_text(name)
+        body_text = get_email_body_text(name, company=company, phone=phone, email=to_email)
         active_cc_list = get_email_cc()
 
         import smtplib
@@ -740,7 +752,8 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
             recipient_name=name,
             recipient_email=to_email,
             subject=subject_text,
-            status='success'
+            status='success',
+            recipient_company=company
         )
 
         if analytics and ml_optimizer:
@@ -797,7 +810,8 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
             recipient_email=to_email,
             subject=subject_text,
             status='failed',
-            error_message=str(e)
+            error_message=str(e),
+            recipient_company=company
         )
 
         if analytics:
@@ -818,7 +832,7 @@ def send_email_via_smtp(to_email, name, ml_optimizer=None, analytics=None, cance
 
 
 
-def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=None, cancel_check=None, username=None):
+def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=None, cancel_check=None, username=None, company='', phone=''):
     def a_sleep(secs):
         if cancel_check and cancel_check():
             raise CancelledException("Cancellation requested.")
@@ -1183,7 +1197,7 @@ def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=
                 print("   ❌ Cannot verify compose window state")
                 return False
             
-            subject_text = get_email_subject(name)
+            subject_text = get_email_subject(name, company=company, phone=phone, email=to_email)
             subject_entered = False
             
             # PRIMARY METHOD: Find and click the subject field directly (MOST RELIABLE)
@@ -1390,7 +1404,7 @@ def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=
             if body_field:
                 body_field.click()
                 a_sleep(0.3)
-                message = get_email_body_text(name)
+                message = get_email_body_text(name, company=company, phone=phone, email=to_email)
                 body_field.send_keys(message)
                 print("   ✅ Message written!")
                 a_sleep(0.5)
@@ -1417,7 +1431,7 @@ def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=
                     actions.send_keys(Keys.TAB).send_keys(Keys.TAB).send_keys(Keys.TAB).perform()
                     a_sleep(0.3)
                     
-                    message = get_email_body_text(name)
+                    message = get_email_body_text(name, company=company, phone=phone, email=to_email)
                     actions.send_keys(message).perform()
                     print("   ✅ Message written using keyboard navigation!")
                     a_sleep(0.5)
@@ -1647,7 +1661,8 @@ def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=
             recipient_name=name,
             recipient_email=to_email,
             subject=subject,
-            status='success'
+            status='success',
+            recipient_company=company
         )
 
         if analytics and ml_optimizer:
@@ -1690,7 +1705,8 @@ def send_email_via_browser(driver, to_email, name, ml_optimizer=None, analytics=
             recipient_email=to_email,
             subject=subject,
             status='failed',
-            error_message=str(e)
+            error_message=str(e),
+            recipient_company=company
         )
 
         if analytics:

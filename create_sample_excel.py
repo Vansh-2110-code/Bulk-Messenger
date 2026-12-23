@@ -8,6 +8,7 @@ import pandas as pd
 # Sample data
 data = {
     'Name': ['John Doe', 'Jane Smith', 'Mike Johnson'],
+    'Company': ['Acme Corp', 'Globex Inc', 'Initech LLC'],
     'Email': ['john@example.com', 'jane@example.com', 'mike@example.com'],
     'Phone': ['+919876543210', '+919876543211', '+919876543212']
 }

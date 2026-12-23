@@ -27,6 +27,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressRatio = document.getElementById('progress-ratio');
     const activeContactPanel = document.getElementById('active-contact-panel');
     const currentName = document.getElementById('current-name');
+    const currentCompany = document.getElementById('current-company');
     const currentPhone = document.getElementById('current-phone');
     const currentEmail = document.getElementById('current-email');
 
@@ -242,9 +243,10 @@ document.addEventListener('DOMContentLoaded', () => {
             statEmail.innerText = progress.email_success;
 
             // Update active contact dashboard details
-            if (isSendingState && progress.name) {
+            if (isSendingState && (progress.name || progress.company || progress.phone || progress.email)) {
                 activeContactPanel.style.display = 'block';
                 currentName.innerText = progress.name || 'Unknown';
+                if (currentCompany) currentCompany.innerText = progress.company || 'None';
                 currentPhone.innerText = progress.phone || 'None';
                 currentEmail.innerText = progress.email || 'None';
             } else if (!isSendingState) {
@@ -878,7 +880,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (type === 'contacts') {
                     verifiedEmailResults = {};
                     const rowCount = result.rows ? ` (${result.rows} contacts imported)` : '';
-                    alert(`✅ Upload Successful: ${file.name}${rowCount}\n\nColumns auto-mapped → Name, Phone, Email.\nNavigating to Contacts tab...`);
+                    alert(`✅ Upload Successful: ${file.name}${rowCount}\n\nColumns auto-mapped → Name, Company, Phone, Email.\nNavigating to Contacts tab...`);
                     // Auto-navigate to Contacts tab and reload the list
                     const navContacts = document.getElementById('nav-contacts');
                     if (navContacts) navContacts.click();
@@ -939,6 +941,15 @@ document.addEventListener('DOMContentLoaded', () => {
             contactsHeaderMeta.innerText = 'Failed to load contacts.';
             contactsCountBadge.innerText = '0 contacts';
         }
+    };
+
+    const escapeHtml = (str) => {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     };
 
     const renderContactsTable = (contacts) => {
@@ -1030,8 +1041,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const val = row[col] !== undefined ? String(row[col]) : '';
                 td.innerText = val;
 
-                // Add semantic colour chips for phone/email columns
+                // Add semantic colour chips for company/phone/email columns
                 const colLower = col.toLowerCase();
+                const safeVal = escapeHtml(val);
                 if (colLower.includes('email') && val.includes('@')) {
                     let badge = '';
                     const verification = verifiedEmailResults[val.toLowerCase()];
@@ -1039,12 +1051,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (verification.valid) {
                             badge = ` <span style="background: rgba(46, 204, 113, 0.1); color: #2ecc71; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; margin-left: 5px; font-weight: 600;"><i class="fa-solid fa-check"></i> Valid</span>`;
                         } else {
-                            badge = ` <span style="background: rgba(231, 76, 60, 0.1); color: #e74c3c; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; margin-left: 5px; font-weight: 600;" title="${verification.reason}"><i class="fa-solid fa-triangle-exclamation"></i> Invalid</span>`;
+                            badge = ` <span style="background: rgba(231, 76, 60, 0.1); color: #e74c3c; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; margin-left: 5px; font-weight: 600;" title="${escapeHtml(verification.reason)}"><i class="fa-solid fa-triangle-exclamation"></i> Invalid</span>`;
                         }
                     }
-                    td.innerHTML = `<span class="contact-chip chip-email"><i class="fa-solid fa-envelope"></i> ${val}</span>${badge}`;
+                    td.innerHTML = `<span class="contact-chip chip-email"><i class="fa-solid fa-envelope"></i> ${safeVal}</span>${badge}`;
                 } else if ((colLower.includes('phone') || colLower.includes('mobile') || colLower.includes('number')) && val) {
-                    td.innerHTML = `<span class="contact-chip chip-phone"><i class="fa-solid fa-phone"></i> ${val}</span>`;
+                    td.innerHTML = `<span class="contact-chip chip-phone"><i class="fa-solid fa-phone"></i> ${safeVal}</span>`;
+                } else if (colLower.includes('company') && val) {
+                    td.innerHTML = `<span class="contact-chip chip-company"><i class="fa-solid fa-building"></i> ${safeVal}</span>`;
                 }
 
                 tr.appendChild(td);
@@ -1209,35 +1223,44 @@ document.addEventListener('DOMContentLoaded', () => {
     const dynamicContactFields = document.getElementById('dynamic-contact-fields');
     const btnSaveNewContact = document.getElementById('btn-save-new-contact');
 
-    const openAddContactModal = () => {
-        if (!modalAddContact || !dynamicContactFields) return;
+    const CONTACT_MODAL_FIELDS = ['Name', 'Company', 'Phone', 'Email'];
 
-        // Always use the 3 canonical columns
-        const fieldsToRender = ['Name', 'Phone', 'Email'];
-
-        dynamicContactFields.innerHTML = '';
-        fieldsToRender.forEach(col => {
+    const renderContactModalFields = (container, idPrefix, rowData = {}) => {
+        const placeholders = {
+            Name: 'Client full name...',
+            Company: 'Client company name...',
+            Phone: '+91XXXXXXXXXX...',
+            Email: 'email@example.com'
+        };
+        const nodes = CONTACT_MODAL_FIELDS.map(col => {
             const formGroup = document.createElement('div');
             formGroup.className = 'form-group';
 
+            const fieldId = `${idPrefix}-${col.toLowerCase().replace(/\s+/g, '-')}`;
             const label = document.createElement('label');
             label.innerText = col;
-            label.htmlFor = `input-contact-${col.toLowerCase().replace(/\s+/g, '-')}`;
+            label.htmlFor = fieldId;
 
             const input = document.createElement('input');
             input.type = col.toLowerCase().includes('email') ? 'email' : 'text';
             input.className = 'form-control';
-            input.id = `input-contact-${col.toLowerCase().replace(/\s+/g, '-')}`;
+            input.id = fieldId;
             input.name = col;
-            input.placeholder = col === 'Name' ? 'Full name or company name...'
-                : col === 'Phone' ? '+91XXXXXXXXXX...'
-                    : 'email@example.com';
+            input.placeholder = placeholders[col] || '';
+            if (rowData && rowData[col] !== undefined) {
+                input.value = rowData[col];
+            }
 
             formGroup.appendChild(label);
             formGroup.appendChild(input);
-            dynamicContactFields.appendChild(formGroup);
+            return formGroup;
         });
+        container.replaceChildren(...nodes);
+    };
 
+    const openAddContactModal = () => {
+        if (!modalAddContact || !dynamicContactFields) return;
+        renderContactModalFields(dynamicContactFields, 'input-contact');
         modalAddContact.style.display = 'flex';
     };
 
@@ -1317,31 +1340,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const openEditContactModal = (realIdx, rowData) => {
         if (!modalEditContact || !dynamicEditContactFields) return;
         editContactRowIndex.value = realIdx;
-
-        // Always use the 3 canonical columns
-        const fieldsToRender = ['Name', 'Phone', 'Email'];
-
-        dynamicEditContactFields.innerHTML = '';
-        fieldsToRender.forEach(col => {
-            const formGroup = document.createElement('div');
-            formGroup.className = 'form-group';
-
-            const label = document.createElement('label');
-            label.innerText = col;
-            label.htmlFor = `input-edit-contact-${col.toLowerCase().replace(/\s+/g, '-')}`;
-
-            const input = document.createElement('input');
-            input.type = col.toLowerCase().includes('email') ? 'email' : 'text';
-            input.className = 'form-control';
-            input.id = `input-edit-contact-${col.toLowerCase().replace(/\s+/g, '-')}`;
-            input.name = col;
-            input.value = rowData[col] !== undefined ? rowData[col] : '';
-
-            formGroup.appendChild(label);
-            formGroup.appendChild(input);
-            dynamicEditContactFields.appendChild(formGroup);
-        });
-
+        renderContactModalFields(dynamicEditContactFields, 'input-edit-contact', rowData);
         modalEditContact.style.display = 'flex';
     };
 
@@ -1424,13 +1423,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const updateLivePreview = () => {
         const sampleContact = (allContacts && allContacts.length > 0)
             ? allContacts[0]
-            : { Name: 'John Doe', Email: 'john@example.com', Phone: '+919876543210' };
+            : { Name: 'John Doe', Company: 'Acme Corp', Email: 'john@example.com', Phone: '+919876543210' };
 
         const renderText = (templateText) => {
             if (!templateText) return '<em>No message content...</em>';
-            let res = templateText;
+            let res = escapeHtml(templateText);
             Object.keys(sampleContact).forEach(key => {
-                const val = sampleContact[key] || '';
+                const val = escapeHtml(sampleContact[key] || '');
                 res = res.replace(new RegExp(`\\{${key}\\}`, 'gi'), val);
             });
             return res;
@@ -1472,36 +1471,37 @@ document.addEventListener('DOMContentLoaded', () => {
         const historyTbody = document.getElementById('history-table-body');
         if (!historyTbody) return;
         try {
-            historyTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8;"><i class="fa-solid fa-spinner fa-spin"></i> Loading sent history...</td></tr>`;
+            historyTbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8;"><i class="fa-solid fa-spinner fa-spin"></i> Loading sent history...</td></tr>`;
             const res = await fetch('/api/mail_history');
             const data = await res.json();
             if (data.success && data.emails) {
                 if (data.emails.length === 0) {
-                    historyTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8;">No sent emails logged for this account yet.</td></tr>`;
+                    historyTbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8;">No sent emails logged for this account yet.</td></tr>`;
                     return;
                 }
                 historyTbody.innerHTML = data.emails.map(item => {
                     const dt = item.timestamp ? new Date(item.timestamp).toLocaleString() : '-';
                     const statusBadge = item.status === 'success'
                         ? `<span style="background:rgba(34,197,94,0.15); color:#86efac; padding:3px 8px; border-radius:12px; font-size:0.8rem; font-weight:600;"><i class="fa-solid fa-check"></i> Success</span>`
-                        : `<span style="background:rgba(239,68,68,0.15); color:#fca5a5; padding:3px 8px; border-radius:12px; font-size:0.8rem; font-weight:600;" title="${item.error_message || ''}"><i class="fa-solid fa-triangle-exclamation"></i> Failed</span>`;
+                        : `<span style="background:rgba(239,68,68,0.15); color:#fca5a5; padding:3px 8px; border-radius:12px; font-size:0.8rem; font-weight:600;" title="${escapeHtml(item.error_message || '')}"><i class="fa-solid fa-triangle-exclamation"></i> Failed</span>`;
                     return `
                         <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-                            <td style="padding: 12px; font-size: 0.85rem; color:#cbd5e1;">${dt}</td>
-                            <td style="padding: 12px; font-weight:600; color:#c084fc;">${item.username || '-'}</td>
-                            <td style="padding: 12px; font-size: 0.85rem; color:#94a3b8;">${item.sender_email || '-'}</td>
-                            <td style="padding: 12px; font-weight:500;">${item.recipient_name || '-'}</td>
-                            <td style="padding: 12px; font-size: 0.85rem; color:#818cf8;">${item.recipient_email || '-'}</td>
-                            <td style="padding: 12px; font-size: 0.85rem; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.subject || '-'}</td>
+                            <td style="padding: 12px; font-size: 0.85rem; color:#cbd5e1;">${escapeHtml(dt)}</td>
+                            <td style="padding: 12px; font-weight:600; color:#c084fc;">${escapeHtml(item.username || '-')}</td>
+                            <td style="padding: 12px; font-size: 0.85rem; color:#94a3b8;">${escapeHtml(item.sender_email || '-')}</td>
+                            <td style="padding: 12px; font-weight:500;">${escapeHtml(item.recipient_name || '-')}</td>
+                            <td style="padding: 12px; color:#cbd5e1;">${escapeHtml(item.recipient_company || '-')}</td>
+                            <td style="padding: 12px; font-size: 0.85rem; color:#818cf8;">${escapeHtml(item.recipient_email || '-')}</td>
+                            <td style="padding: 12px; font-size: 0.85rem; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(item.subject || '-')}</td>
                             <td style="padding: 12px;">${statusBadge}</td>
                         </tr>
                     `;
                 }).join('');
             } else {
-                historyTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #fca5a5;">Failed to load sent history.</td></tr>`;
+                historyTbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 20px; color: #fca5a5;">Failed to load sent history.</td></tr>`;
             }
         } catch (e) {
-            historyTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #fca5a5;">Error loading tracking data.</td></tr>`;
+            historyTbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 20px; color: #fca5a5;">Error loading tracking data.</td></tr>`;
         }
     };
 
